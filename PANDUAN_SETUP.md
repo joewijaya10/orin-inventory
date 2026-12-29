@@ -1,10 +1,10 @@
-# ORIN Scan v3.1: panduan pasang ke HP (step by step)
+# ORIN Scan v3.2: panduan pasang ke HP (step by step)
 
 Total waktu sekitar 20 menit, dikerjakan sekali oleh Joe. Maria hanya membuka link.
 Tidak perlu Claude Code. Semua dikerjakan di browser komputer.
 
 ## A. Siapkan file
-1. Unduh ORIN_Scan_v3.zip lalu ekstrak. Isinya: Code.gs, index.html, sw.js, manifest.webmanifest, icon-192.png, icon-512.png.
+1. Unduh ORIN_Scan_v3.zip lalu ekstrak. Isinya: Code.gs, index.html, sw.js, manifest.webmanifest, icon-192.png, icon-512.png, dan 6 file baca angka (ocr-lib.js, ocr-worker.js, ocr-core.js, ocr-core-simd.js, eng.traineddata.gz, OCR_LICENSE.txt). Semua file ikut diunggah ke GitHub, termasuk 6 file baca angka (total sekitar 11 MB).
 2. Disarankan mencoba dulu di salinan Sheet (File > Make a copy). Kalau sudah lancar, ulangi langkah B di Sheet asli.
 
 ## B. Pasang penghubung di Google Sheet
@@ -57,8 +57,14 @@ Kedua HP: saat pertama menyalakan kamera, tekan Izinkan.
 4. Ulangi untuk tab Pindah, Buka Eceran, dan Keluar. Scan satu barcode salah dengan sengaja: harus ditolak (merah) dengan alasannya.
 
 ## G. Cara pakai Maria sehari-hari
-- Pilih tab, isi kotak biru, tekan Nyalakan kamera.
+- Pilih tab, isi kotak biru. Ada 3 cara memasukkan kode (tab kecil di atas kamera):
+  1. Barcode (kamera). Tekan Nyalakan kamera. Arahkan barcode ke kotak bidik di tengah, lalu TAHAN tombol merah "Tahan untuk scan". Satu tahan = satu kode. Lepas, lalu tahan lagi untuk kode kedua. Barcode di luar kotak bidik diabaikan, jadi HP boleh bergeser tanpa menscan produk lain. Pengaturan "tahan tombol" bisa dimatikan (mode otomatis, butuh pembacaan stabil beberapa kali).
+  2. Angka. Foto label, aplikasi membaca angka di label (nama produk dan nomor di bawah barcode). Cadangan untuk barcode pudar atau kotor. Hasilnya harus dicek mata: nomor unique tampil di kolom yang bisa diedit, lalu tekan Pakai.
+  3. Manual. Ketik barcode, atau cari produk lewat nama atau kode (misalnya 8500 542), pilih, lalu ketik nomor unique.
+- Salah scan? Tekan "↩ Batalkan scan terakhir" (membatalkan slot, lalu item antrean terbaru, lalu item yang sudah terkirim). Tanda ✕ besar di tiap item antrean menghapus satu item.
+- Item yang sudah terkirim muncul di "Sudah terkirim". Tombol "Hapus dari Sheet" menghapus barisnya di Sheet (hanya jika baris masih cocok persis). Butuh Code.gs v3.2, lihat di bawah.
 - Scan barcode produk (nama muncul), lalu Unique Barcode. Dua kode terbaca = masuk antrean. Tidak perlu menunggu.
+- Kirim otomatis sekarang menunggu 8 detik setelah scan terakhir supaya masih sempat dibatalkan.
 - Offline atau sinyal jelek: terus scan. Data tersimpan di HP dan terkirim sendiri saat ada sinyal.
 - Pojok atas: "offline · N menunggu", "mengirim…", atau "online · semua terkirim".
 - Item merah = ditolak Sheet. Baca alasannya, perbaiki atau hapus dengan tanda X.
@@ -88,7 +94,15 @@ Scanner yang dipasang sebagai keyboard (kebanyakan scanner murah, mode HID) bisa
 
 Scan langsung ke sel Google Sheet di laptop juga masih bisa seperti biasa (klik sel Barcode, scan, lalu sel Unique). Urutan kolom dan akhiran scanner (Enter atau Tab) menentukan ke mana kursor pindah, jadi atur akhiran scanner sesuai kebiasaan Maria. Cara ini butuh internet dan tidak punya antrean offline.
 
+## K. Pembaruan v3.2 (hapus dari Sheet)
+Tombol "Hapus dari Sheet" butuh Code.gs terbaru. Tanpa itu aplikasi tetap jalan, tombolnya nonaktif dan hapus dilakukan langsung di Sheet.
+1. Buka Extensions > Apps Script, ganti isi Code.gs dengan Code.gs v3.2, Save.
+2. Deploy > Manage deployments > ikon pensil > Version: New version > Deploy. Link /exec tetap sama.
+3. Unggah semua file baru ke GitHub (ganti yang lama). Di HP Maria, buka ulang aplikasi dua kali supaya versi baru terpasang.
+Aturan hapus: hanya menghapus kolom scan (formula tidak disentuh), hanya jika baris cocok persis. Opname hanya saat sesi masih terbuka dan tanggalnya sama. Roll Eceran ditolak jika unique sudah ada di Keluar Barang. Kalau ditolak, hapus manual di Sheet.
+
 ## Belum teruji
 
 Scanner fisik diuji dengan ketikan cepat tiruan di Chrome (Enter, Tab, tanpa akhiran, fokus di tombol atau pilihan, offline). Belum diuji dengan perangkat scanner asli.
 Versi ini diuji di komputer (Chrome simulasi) dan tiruan Sheet. Belum diuji di iPhone atau Android asli dan di Apps Script asli. Lakukan Uji pertama (bagian F) sebelum dipakai di produksi.
+Baca angka diuji pada 2 foto label asli: foto yang bersih terbaca (produk dan nomor unique), foto yang kotor tidak terbaca dan aplikasi menyuruh memakai cara 3. Tahan tombol, kotak bidik, dan Batalkan diuji dengan kamera tiruan, bukan kamera HP asli.

@@ -8,7 +8,8 @@
  * (Execute as: Me, Who has access: Anyone). Lihat PANDUAN_SETUP.md.
  */
 
-var API_VERSION = 3;
+var API_VERSION = 3;          // versi protokol; tetap 3 agar app lama tetap jalan
+var FEATURES = ['hapus'];     // v3.2: hapus item yang sudah terkirim
 var MAX_BATCH = 40;
 var JOURNAL = '_ORIN_SCAN_JOURNAL';
 
@@ -26,7 +27,7 @@ var KB_FIRST = 5, KB_LAST = 5004;
 var BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
 function doGet() {
-  return out_({ ok: true, version: API_VERSION, msg: 'ORIN scan API aktif' });
+  return out_({ ok: true, version: API_VERSION, features: FEATURES, msg: 'ORIN scan API aktif' });
 }
 
 function doPost(e) {
@@ -38,11 +39,12 @@ function doPost(e) {
     if (!pin || !/^\d{8,}$/.test(pin)) throw new Error('Konfigurasi PIN server belum selesai');
     if (!req || String(req.pin) !== pin) return out_({ok:false,error:'PIN salah'});
     if (req.action === 'boot') return out_(hBoot());
-    if (req.action !== 'kirim') throw new Error('Aksi tidak dikenal');
+    if (req.action !== 'kirim' && req.action !== 'hapus') throw new Error('Aksi tidak dikenal');
     if (!Array.isArray(req.items) || req.items.length > MAX_BATCH || !/^[a-zA-Z0-9-]{16,100}$/.test(String(req.requestId || ''))) throw new Error('Batch/request ID tidak valid; gunakan aplikasi v2');
     if (['opname','pindah','eceran','keluar'].indexOf(req.mode) < 0) throw new Error('Mode tidak dikenal');
     if (!req.items.length && !(req.mode === 'opname' && req.tutup === true)) throw new Error('Antrean kosong');
     if (req.tutup && (req.mode !== 'opname' || req.items.length)) throw new Error('Tutup sesi harus dikirim terpisah setelah seluruh antrean berhasil');
+    if (req.action === 'hapus' && (req.tutup || req.items.length !== 1)) throw new Error('Hapus dilakukan satu item per permintaan');
     lock.waitLock(25000); locked = true;
     return out_(journalSend_(req));
   } catch (err) {
@@ -441,6 +443,7 @@ function kirimKeluar_(req) {
 }
 
 function hKirim(req) {
+  if (req.action === 'hapus') return hapus_(req);
   if (req.mode === 'opname') return kirimOpname_(req);
   if (req.mode === 'pindah') return kirimPindah_(req);
   if (req.mode === 'eceran') return kirimEceran_(req);
@@ -448,12 +451,89 @@ function hKirim(req) {
   throw new Error('Mode tidak dikenal');
 }
 
+/* ---------- HAPUS item yang sudah terkirim (v3.2) ----------
+ * Hanya mengosongkan sel scan pada baris yang isinya persis sama dengan yang dikirim app
+ * (produk, unique, dan konteks). Rumus tidak disentuh. Baris yang sudah berubah atau tidak cocok
+ * tidak dihapus; app menampilkan alasannya dan admin menghapus manual. */
+
+function same_(v, s) { return String(v == null ? '' : v).trim() === String(s == null ? '' : s).trim(); }
+function sameDate_(v, ymd, tz) {
+  return (v instanceof Date) && Utilities.formatDate(v, tz, 'yyyy-MM-dd') === String(ymd || '');
+}
+
+function hapus_(req) {
+  var it = (req.items || [])[0];
+  if (!it) safeFail_('Tidak ada item untuk dihapus');
+  var b, u, r;
+  try { b = barcode_(it.barcode); u = cekUnique_(it.unique); } catch (e) { safeFail_(String((e && e.message) || e)); }
+  if (!b) safeFail_('Barcode tidak valid');
+  if (req.mode === 'opname') r = hapusOpname_(req, b, u);
+  else if (req.mode === 'pindah') r = hapusPindah_(it, b, u);
+  else if (req.mode === 'eceran') r = hapusEceran_(it, b, u);
+  else r = hapusKeluar_(it, b, u);
+  return { ok: true, results: [r.ok ? { i: 0, ok: true, row: r.row } : gagal_(0, r.error)] };
+}
+
+function hapusOpname_(req, b, u) {
+  var label = labelTanggal_(req.sesi), st = opState_(req.gudang);
+  if (!st.open) return { ok: false, error: 'Sesi ' + req.gudang + ' sudah ditutup (SELESAI), jadi tidak bisa dihapus dari app. Hapus manual di Sheet.' };
+  if (st.label.toLowerCase() !== label.toLowerCase()) return { ok: false, error: 'Sesi yang terbuka di Sheet bertanggal "' + st.label + '", bukan "' + label + '". Hapus manual di Sheet.' };
+  var row = st.uniq[u];
+  if (!row) return { ok: false, error: 'Unique tidak ditemukan di sesi ini (mungkin sudah dihapus).' };
+  if (!same_(st.sh.getRange(row, st.col).getValue(), b)) return { ok: false, error: 'Baris ' + row + ' berisi produk lain. Hapus manual di Sheet.' };
+  st.sh.getRange(row, st.col, 1, 2).clearContent();
+  return { ok: true, row: row };
+}
+
+function hapusPindah_(it, b, u) {
+  var sh = sheet_(SH.PINDAH), tz = ss_().getSpreadsheetTimeZone();
+  var v = rng_(sh, PG_FIRST, 1, PG_LAST - PG_FIRST + 1, 7).getValues();
+  for (var i = v.length - 1; i >= 0; i--) {
+    var r = v[i];
+    if (!same_(r[2], u) || !same_(r[1], b) || !same_(r[5], it.dari) || !same_(r[6], it.ke) || !sameDate_(r[0], it.tanggal, tz)) continue;
+    sh.getRange(PG_FIRST + i, 1, 1, 3).clearContent();
+    sh.getRange(PG_FIRST + i, 6, 1, 2).clearContent();
+    return { ok: true, row: PG_FIRST + i };
+  }
+  return { ok: false, error: 'Baris tidak ditemukan di Pindah Gudang (mungkin sudah dihapus atau diubah). Cek di Sheet.' };
+}
+
+function hapusEceran_(it, b, u) {
+  var sh = sheet_(SH.ECERAN), row = ecerSet_(sh)[u];
+  if (!row) return { ok: false, error: 'Roll tidak ditemukan di Roll Eceran (mungkin sudah dihapus).' };
+  if (!same_(sh.getRange(row, 3).getValue(), b)) return { ok: false, error: 'Baris ' + row + ' berisi produk lain. Hapus manual di Sheet.' };
+  var kv = rng_(sheet_(SH.KELUAR), KB_FIRST, 4, KB_LAST - KB_FIRST + 1, 1).getValues();
+  for (var i = 0; i < kv.length; i++) {
+    if (same_(kv[i][0], u)) return { ok: false, error: 'Roll ini sudah tercatat di Keluar Barang (baris ' + (KB_FIRST + i) + '). Hapus catatan keluarnya dulu.' };
+  }
+  sh.getRange(row, 2, 1, 3).clearContent();
+  return { ok: true, row: row };
+}
+
+function hapusKeluar_(it, b, u) {
+  var sh = sheet_(SH.KELUAR), tz = ss_().getSpreadsheetTimeZone();
+  var v = rng_(sh, KB_FIRST, 1, KB_LAST - KB_FIRST + 1, 9).getValues();
+  var nota = String(it.nota || '').trim();
+  var meter = (it.meter === '' || it.meter === null || it.meter === undefined) ? null : Number(String(it.meter).replace(',', '.'));
+  for (var i = v.length - 1; i >= 0; i--) {
+    var r = v[i];
+    if (!same_(r[3], u) || !same_(r[2], b) || !same_(r[1], nota) || !sameDate_(r[0], it.tanggal, tz)) continue;
+    var mv = (r[8] === '' || r[8] === null || r[8] === undefined) ? null : Number(r[8]);
+    if ((meter === null) !== (mv === null)) continue;
+    if (meter !== null && Math.abs(meter - mv) > 1e-9) continue;
+    sh.getRange(KB_FIRST + i, 1, 1, 4).clearContent();
+    sh.getRange(KB_FIRST + i, 9).clearContent();
+    return { ok: true, row: KB_FIRST + i };
+  }
+  return { ok: false, error: 'Baris tidak ditemukan di Keluar Barang (mungkin sudah dihapus atau diubah). Cek di Sheet.' };
+}
+
 /* ---------- boot: data untuk halaman (disimpan di HP) ---------- */
 
 function hBoot() {
   var map = produkMap_(), prod = Object.create(null);
   for (var k in map) prod[k] = [map[k][0], map[k][1], map[k][2]];
-  return { ok: true, version: API_VERSION, gudang: gudangList_(), produk: prod };
+  return { ok: true, version: API_VERSION, features: FEATURES, gudang: gudangList_(), produk: prod };
 }
 
 /* Jalankan sekali dari editor terikat ke spreadsheet. PIN di Project Settings > Script properties. */

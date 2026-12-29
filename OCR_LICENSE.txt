@@ -1,0 +1,5 @@
+File OCR (opsional, untuk fitur "2 · Angka") berasal dari proyek open source:
+- ocr-lib.js, ocr-worker.js  : tesseract.js 7.0.0 (Apache License 2.0) https://github.com/naptha/tesseract.js
+- ocr-core.js, ocr-core-simd.js : tesseract.js-core 6.1.2 (Apache License 2.0) https://github.com/naptha/tesseract.js-core
+- eng.traineddata.gz         : data bahasa Inggris tessdata_best_int (Apache License 2.0) https://github.com/tesseract-ocr/tessdata_best
+File-file ini hanya dimuat saat fitur baca angka dipakai pertama kali, lalu disimpan di HP untuk pemakaian offline.

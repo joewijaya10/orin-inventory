@@ -1,6 +1,8 @@
 'use strict';
-const CACHE = 'orin-scan-v31-20261229';
+const CACHE = 'orin-scan-v32-20261229';
+const OCR_CACHE = 'orin-ocr-assets-1'; // terpisah supaya tidak diunduh ulang (±8 MB) setiap app diperbarui
 const SHELL = ['index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
+const OCR = ['ocr-lib.js','ocr-worker.js','ocr-core.js','ocr-core-simd.js','eng.traineddata.gz'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -20,5 +22,12 @@ self.addEventListener('fetch', e => {
   }
   if (SHELL.some(path => u.href === new URL(path,self.registration.scope).href)) {
     e.respondWith(caches.match(r).then(m => m || fetch(r)));
+    return;
+  }
+  if (OCR.some(path => u.href === new URL(path,self.registration.scope).href)) {
+    e.respondWith(caches.open(OCR_CACHE).then(c => c.match(r.url).then(m => m || fetch(r).then(res => {
+      if (res.ok && res.status === 200) c.put(r.url, res.clone()).catch(() => {});
+      return res;
+    }))));
   }
 });
